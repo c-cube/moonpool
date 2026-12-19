@@ -1,7 +1,7 @@
 module Exn_bt = Moonpool.Exn_bt
 
 open struct
-  module WL = Moonpool.Private.Worker_loop_
+  module RI = Moonpool.Runner.For_runner_implementors
   module M = Moonpool
 end
 
@@ -13,7 +13,7 @@ let on_uncaught_exn : (Moonpool.Exn_bt.t -> unit) ref =
 
 module Scheduler_state = struct
   type st = {
-    tasks: WL.task_full Queue.t;
+    tasks: RI.task Queue.t;
     actions_from_other_threads: (unit -> unit) Queue.t;
         (** Other threads ask us to run closures in the lwt thread *)
     mutex: Mutex.t;
@@ -89,42 +89,26 @@ module Ops = struct
   type st = Scheduler_state.st
 
   let schedule (self : st) t =
-    if Atomic.get self.closed then
-      failwith "moonpool-lwt.schedule: scheduler is closed";
+    if Atomic.get self.closed then raise M.Runner.Shutdown;
     Scheduler_state.run_on_lwt_thread_ self (fun () -> Queue.push t self.tasks)
 
-  let get_next_task (self : st) =
-    if Atomic.get self.closed then raise WL.No_more_tasks;
-    try Queue.pop self.tasks with Queue.Empty -> raise WL.No_more_tasks
-
-  let on_exn _ ebt = !on_uncaught_exn ebt
-  let runner (self : st) = self.as_runner
-  let cleanup = Scheduler_state.cleanup
-
   let as_runner (self : st) : Moonpool.Runner.t =
-    Moonpool.Runner.For_runner_implementors.create
+    RI.create
       ~size:(fun () -> 1)
       ~num_tasks:(fun () ->
         Mutex.lock self.mutex;
         let n = Queue.length self.tasks in
         Mutex.unlock self.mutex;
         n)
-      ~run_async:(fun ~fiber f -> schedule self @@ WL.T_start { fiber; f })
+      ~schedule:(schedule self)
       ~shutdown:(fun ~wait:_ () ->
         (* NOTE: we ignore [wait], lifecycle is managed in {!lwt_main} below. *)
         Atomic.set self.closed true)
       ()
 
-  let before_start (self : st) : unit =
-    self.as_runner <- as_runner self;
-    ()
-
-  let ops : st WL.ops =
-    { schedule; get_next_task; on_exn; runner; before_start; cleanup }
-
-  let setup st =
+  let setup (st : st) =
     if Atomic.compare_and_set Scheduler_state.cur_st None (Some st) then
-      before_start st
+      st.as_runner <- as_runner st
     else
       failwith "moonpool-lwt: setup failed (state already in place)"
 end
@@ -223,22 +207,12 @@ let fut_of_lwt (lwt_fut : _ Lwt.t) : _ M.Fut.t =
     fut
   )
 
-module Setup_lwt_hooks (ARG : sig
-  val st : Scheduler_state.st
-end) =
-struct
-  open ARG
-
-  module FG =
-    WL.Fine_grained
-      (struct
-        include Scheduler_state
-
-        let st = st
-        let ops = Ops.ops
-      end)
-      ()
-
+let setup_lwt_hooks (st : Scheduler_state.st) : unit =
+  let worker =
+    RI.make_worker
+      ~on_exn:(fun exn bt -> !on_uncaught_exn (Exn_bt.make exn bt))
+      st.as_runner
+  in
   let run_in_hook () =
     (* execute actions sent from other threads; first transfer them
      all atomically to a local queue to reduce contention *)
@@ -251,29 +225,27 @@ struct
     Queue.iter (fun f -> f ()) local_acts;
 
     (* run tasks *)
-    FG.run ~max_tasks:1000 ();
+    let n = ref 0 in
+    while
+      !n < 1000 && (not (Atomic.get st.closed)) && not (Queue.is_empty st.tasks)
+    do
+      incr n;
+      RI.run_task worker (Queue.pop st.tasks)
+    done;
 
     if not (Queue.is_empty st.tasks) then ignore (Lwt.pause () : unit Lwt.t);
     ()
-
-  let setup () =
-    (* only one thread does this *)
-    FG.setup ~block_signals:false ();
-
-    st.thread <- Thread.self () |> Thread.id;
-    st.enter_hook <- Some (Lwt_main.Enter_iter_hooks.add_last run_in_hook);
-    st.leave_hook <- Some (Lwt_main.Leave_iter_hooks.add_last run_in_hook);
-    (* notification used to wake lwt up *)
-    st.notification <- Lwt_unix.make_notification ~once:false run_in_hook
-end
+  in
+  st.thread <- Thread.self () |> Thread.id;
+  st.enter_hook <- Some (Lwt_main.Enter_iter_hooks.add_last run_in_hook);
+  st.leave_hook <- Some (Lwt_main.Leave_iter_hooks.add_last run_in_hook);
+  (* notification used to wake lwt up *)
+  st.notification <- Lwt_unix.make_notification ~once:false run_in_hook
 
 let setup () : Scheduler_state.st =
   let st = Scheduler_state.create_new () in
   Ops.setup st;
-  let module Setup_lwt_hooks' = Setup_lwt_hooks (struct
-    let st = st
-  end) in
-  Setup_lwt_hooks'.setup ();
+  setup_lwt_hooks st;
   st
 
 let[@inline] is_setup () = Option.is_some @@ Atomic.get Scheduler_state.cur_st
