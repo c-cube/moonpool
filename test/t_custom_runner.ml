@@ -100,6 +100,32 @@ let () =
       in
       assert (Fut.wait_block_exn x = 2));
 
+  Ws_pool.with_ ~num_threads:2 () (fun ws ->
+      Fifo_pool.with_ ~num_threads:2 () (fun fifo ->
+          let on r' =
+            match Runner.get_current_runner () with
+            | Some x -> x == r'
+            | None -> false
+          in
+          let hop r' =
+            Runner.migrate_to r';
+            assert (on r');
+            assert (Task_local_storage.get_exn k_tls = 7)
+          in
+          let dead = my_runner 1 in
+          Runner.shutdown dead;
+          Fut.wait_block_exn
+            (Fut.spawn ~on:r (fun () ->
+                 Task_local_storage.set k_tls 7;
+                 hop ws;
+                 hop fifo;
+                 hop r;
+                 hop r;
+                 (match Runner.migrate_to dead with
+                 | () -> assert false
+                 | exception Shutdown -> ());
+                 assert (on r)))));
+
   Runner.run_async r (fun () -> failwith "boom");
   while Atomic.get last_exn = None do
     Thread.delay 0.001
