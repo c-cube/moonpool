@@ -136,13 +136,13 @@ val spawn : on:Runner.t -> (unit -> 'a) -> 'a t
     will hold its result. *)
 
 val spawn_on_current_runner : (unit -> 'a) -> 'a t
-(** This must be run from inside a runner, and schedules the new task on it as
-    well.
+(** This must be run from inside a task running on a runner, and schedules the
+    new task on it as well.
 
     See {!Runner.get_current_runner} to see how the runner is found.
 
     @since 0.5
-    @raise Failure if run from outside a runner. *)
+    @raise Failure if run from outside a task. *)
 
 val reify_error : 'a t -> 'a or_error t
 (** [reify_error fut] turns a failing future into a non-failing one that contain

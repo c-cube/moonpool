@@ -4,27 +4,28 @@ open struct
   module FLS = Picos.Fiber.FLS
 end
 
-(** A local hmap, inherited in children fibers *)
 let k_local_hmap : Hmap.t FLS.t = FLS.create ()
+let[@inline] cur_fiber_ () = (get_current_worker ()).cur_fiber
 
 (** Access the local [hmap], or an empty one if not set *)
 let[@inline] get_local_hmap () : Hmap.t =
-  match TLS.get_exn k_cur_fiber with
-  | exception TLS.Not_set -> Hmap.empty
-  | fiber -> FLS.get fiber ~default:Hmap.empty k_local_hmap
+  let fiber = cur_fiber_ () in
+  if fiber == _dummy_fiber then
+    Hmap.empty
+  else
+    FLS.get fiber ~default:Hmap.empty k_local_hmap
 
 let[@inline] set_local_hmap (h : Hmap.t) : unit =
-  match TLS.get_exn k_cur_fiber with
-  | exception TLS.Not_set -> ()
-  | fiber -> FLS.set fiber k_local_hmap h
+  let fiber = cur_fiber_ () in
+  if fiber != _dummy_fiber then FLS.set fiber k_local_hmap h
 
 let[@inline] update_local_hmap (f : Hmap.t -> Hmap.t) : unit =
-  match TLS.get_exn k_cur_fiber with
-  | exception TLS.Not_set -> ()
-  | fiber ->
+  let fiber = cur_fiber_ () in
+  if fiber != _dummy_fiber then (
     let h = FLS.get fiber ~default:Hmap.empty k_local_hmap in
     let h = f h in
     FLS.set fiber k_local_hmap h
+  )
 
 (** @raise Invalid_argument if not present *)
 let get_in_local_hmap_exn (k : 'a Hmap.key) : 'a =

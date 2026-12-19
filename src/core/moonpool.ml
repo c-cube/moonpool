@@ -36,7 +36,6 @@ include Main
 
 module Private = struct
   module Ws_deque_ = Ws_deque_
-  module Worker_loop_ = Worker_loop_
   module Domain_ = Domain_
   module Tracing_ = Tracing_
   module Types_ = Types_

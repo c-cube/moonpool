@@ -20,12 +20,16 @@ type ('a, 'b) create_args =
   'a
 (** Shared shape of the [create] argument list used by pool implementations. *)
 
-val spawn_workers_round_robin :
+val spawn_workers :
+  ?name:string ->
+  on_init_thread:(dom_id:int -> t_id:int -> unit -> unit) ->
+  on_exit_thread:(dom_id:int -> t_id:int -> unit -> unit) ->
   num_threads:int ->
   use_main_domain:bool ->
-  (int -> dom_id:int -> Thread.t) ->
+  (int -> unit) ->
   Thread.t array
-(** [spawn_workers_round_robin ~num_threads mk_thread] spawns [num_threads]
-    worker threads across domains. Calls [mk_thread] to create [num_threads]
-    threads (to start workers). If [not use_main_domain], domain [0] is skipped
-    unless it is the only one. *)
+(** [spawn_workers ~num_threads loop] starts [num_threads] threads across
+    domains, thread [i] running [loop i] with signals blocked, between
+    [on_init_thread] and [on_exit_thread]. If [on_init_thread] raises,
+    [on_exit_thread] is not called. If [not use_main_domain], domain [0] is
+    skipped unless it is the only one. *)
