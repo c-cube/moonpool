@@ -50,6 +50,12 @@ val run_wait_block : ?fiber:fiber -> t -> (unit -> 'a) -> 'a
     required discipline to avoid deadlocks).
     @raise Shutdown if the runner was already shut down *)
 
+val migrate_to : t -> unit
+(** [migrate_to r] suspends the current task and resumes it on [r]. Must be
+    called from inside a task.
+    @raise Shutdown if [r] was shut down; the task then stays where it was.
+    @since NEXT_RELEASE *)
+
 val dummy : t
 (** Runner that fails when scheduling tasks on it. Calling {!run_async} on it
     will raise Failure.

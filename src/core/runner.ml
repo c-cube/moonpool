@@ -13,6 +13,10 @@ type t = runner = {
 
 exception Shutdown
 
+type _ Effect.t += Migrate : t -> unit Effect.t
+
+let[@inline] migrate_to (r : t) : unit = Effect.perform (Migrate r)
+
 let[@inline] schedule_from_current_thread (self : t) task : unit =
   let w = get_current_worker () in
   if w.runner == self then
@@ -101,6 +105,13 @@ let handler : (unit, unit) Effect.Deep.handler =
             | () -> ()
             | exception exn -> discontinue k exn
           ))
+    | Migrate target ->
+      Some
+        (fun k ->
+          let fiber = (get_current_worker ()).cur_fiber in
+          match schedule_from_current_thread target (T_yield { fiber; k }) with
+          | () -> ()
+          | exception exn -> discontinue k exn)
     | Picos.Computation.Cancel_after _ ->
       Some
         (fun k ->
