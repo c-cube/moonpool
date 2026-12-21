@@ -147,6 +147,10 @@ module For_runner_implementors = struct
   let set_on_exn (w : worker) f = w.on_exn <- f
 
   let run_task (w : worker) (task : task) : unit =
+    if get_current_worker () != dummy_worker then
+      invalid_arg
+        "Moonpool: nested run_task (an event loop was started from inside a \
+         task, e.g. Moonpool.main inside a task)";
     (match task with
     | T_start { fiber; _ } | T_await { fiber; _ } | T_yield { fiber; _ } ->
       w.cur_fiber <- fiber);

@@ -111,7 +111,9 @@ module For_runner_implementors : sig
   val run_task : worker -> task -> unit
   (** [run_task w task] runs [task] on the current thread, handling effects
       ([await], [yield], spawning…) by scheduling continuations on [w.runner].
-  *)
+      @raise Invalid_argument
+        if called from inside a task (i.e. from inside another [run_task] on the
+        same thread), e.g. when running {!Moonpool.main} inside a task. *)
 
   val create :
     size:(unit -> int) ->
