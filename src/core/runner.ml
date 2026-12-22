@@ -17,6 +17,23 @@ type _ Effect.t += Migrate : t -> unit Effect.t
 
 let[@inline] migrate_to (r : t) : unit = Effect.perform (Migrate r)
 
+let with_migrate_to (r : t) (f : unit -> 'a) : 'a =
+  let home = (get_current_worker ()).runner in
+  if home == r then
+    f ()
+  else (
+    migrate_to r;
+    match f () with
+    | x ->
+      migrate_to home;
+      x
+    | exception exn ->
+      let bt = Printexc.get_raw_backtrace () in
+      (* the exception of [f] wins over a failure to go back *)
+      (try migrate_to home with _ -> ());
+      Printexc.raise_with_backtrace exn bt
+  )
+
 let[@inline] schedule_from_current_thread (self : t) task : unit =
   let w = get_current_worker () in
   if w.runner == self then

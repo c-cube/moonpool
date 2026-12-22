@@ -121,6 +121,25 @@ let () =
                  hop fifo;
                  hop r;
                  hop r;
+                 let x =
+                   Runner.with_migrate_to ws (fun () ->
+                       assert (on ws);
+                       assert (Task_local_storage.get_exn k_tls = 7);
+                       21)
+                 in
+                 assert (x = 21 && on r);
+                 (match
+                    Runner.with_migrate_to fifo (fun () ->
+                        assert (on fifo);
+                        failwith "oops")
+                  with
+                 | () -> assert false
+                 | exception Failure _ -> assert (on r));
+                 (match
+                    Runner.with_migrate_to dead (fun () -> assert false)
+                  with
+                 | () -> assert false
+                 | exception Shutdown -> assert (on r));
                  (match Runner.migrate_to dead with
                  | () -> assert false
                  | exception Shutdown -> ());

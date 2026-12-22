@@ -56,6 +56,14 @@ val migrate_to : t -> unit
     @raise Shutdown if [r] was shut down; the task then stays where it was.
     @since NEXT_RELEASE *)
 
+val with_migrate_to : t -> (unit -> 'a) -> 'a
+(** [with_migrate_to r f] migrates the current task to [r] (see {!migrate_to}),
+    runs [f ()] there, then migrates the task back to the runner it was on,
+    before returning the result of [f ()] or re-raising its exception. If the
+    task is already on [r] this is just [f ()]. Must be called from inside a
+    task.
+    @since NEXT_RELEASE *)
+
 val dummy : t
 (** Runner that fails when scheduling tasks on it. Calling {!run_async} on it
     will raise Failure.
