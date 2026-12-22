@@ -77,9 +77,12 @@ let handler : (unit, unit) Effect.Deep.handler =
         | () -> ()
         | exception exn -> discontinue k exn)
   in
-  let reschedule (runner : t) trigger fiber k : unit =
-    ignore (Picos.Fiber.unsuspend fiber trigger : bool);
-    schedule_from_current_thread runner (T_await { fiber; k })
+  let resume_task trigger (runner : t) (task : task_full) : unit =
+    (match task with
+    | T_await { fiber; _ } ->
+      ignore (Picos.Fiber.unsuspend fiber trigger : bool)
+    | T_start _ | T_yield _ -> assert false);
+    schedule_from_current_thread runner task
   in
   let effc (type a) :
       a Effect.t -> ((a, unit) Effect.Deep.continuation -> unit) option =
@@ -99,9 +102,12 @@ let handler : (unit, unit) Effect.Deep.handler =
         (fun k ->
           let w = get_current_worker () in
           let fiber = w.cur_fiber in
-          let reschedule = reschedule w.runner in
-          if not (Picos.Fiber.try_suspend fiber trigger fiber k reschedule) then (
-            match reschedule trigger fiber k with
+          let task = T_await { fiber; k } in
+          if
+            not
+              (Picos.Fiber.try_suspend fiber trigger w.runner task resume_task)
+          then (
+            match resume_task trigger w.runner task with
             | () -> ()
             | exception exn -> discontinue k exn
           ))
