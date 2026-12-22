@@ -5,6 +5,7 @@
  (libraries
   threads
   either
+  multicore-magic
   (select
    tracing_.ml
    from

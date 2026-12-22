@@ -54,6 +54,8 @@
    (and
     (>= 0.5)
     (< 0.7)))
+  (multicore-magic
+   (>= 2.3.0))
   (dscheck :with-test)
   (ambient-context (and (>= 0.2) :with-test))
   (mdx
