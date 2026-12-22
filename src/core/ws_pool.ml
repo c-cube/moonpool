@@ -219,12 +219,13 @@ let create ?(on_init_thread = Util_pool_.default_thread_init_exit_)
   let num_threads = Util_pool_.num_threads ?num_threads ~use_main_domain () in
   let pool =
     {
-      active = A.make true;
+      active = Multicore_magic.copy_as_padded (A.make true);
       workers = [||];
       threads = [||];
       main_q = Queue.create ();
       idle = [];
-      n_idle = A.make 0;
+      (* read by every worker on each push: keep it on its own cache line *)
+      n_idle = Multicore_magic.copy_as_padded (A.make 0);
       mutex = Mutex.create ();
       on_exn;
       as_runner = Runner.dummy;

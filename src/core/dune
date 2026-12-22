@@ -3,6 +3,7 @@
  (name moonpool)
  (libraries
   moonpool.private
+  multicore-magic
   (re_export thread-local-storage)
   (select
    hmap_ls_.ml
