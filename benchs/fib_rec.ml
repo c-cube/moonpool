@@ -69,6 +69,23 @@ let str_of_int_opt = function
   | None -> "None"
   | Some i -> Printf.sprintf "Some %d" i
 
+let with_record ~mode ~kind ~psize ~n f =
+  let (), sample = Bench_jsonl.measure f in
+  Bench_jsonl.emit ~bench:"fib_rec"
+    ~params:
+      [
+        "mode", `String mode;
+        "kind", `String kind;
+        ( "psize",
+          match psize with
+          | Some i -> `Int i
+          | None -> `String "default" );
+        "n", `Int n;
+        "cutoff", `Int !cutoff;
+      ]
+    ~metrics:(Bench_jsonl.metrics sample)
+    ()
+
 let run ~psize ~n ~seq ~dl ~fj ~await ~niter ~kind () : unit =
   let@ _sp = Trace.with_span ~__FILE__ ~__LINE__ "fib.run" in
   let pool = lazy (create_pool ~kind ~psize ()) in
@@ -78,7 +95,20 @@ let run ~psize ~n ~seq ~dl ~fj ~await ~niter ~kind () : unit =
        Printf.printf "use %d domains\n%!" n;
        Domainslib.Task.setup_pool ~num_domains:n ())
   in
+  let mode =
+    if seq then
+      "seq"
+    else if dl then
+      "domainslib"
+    else if fj then
+      "fj"
+    else if await then
+      "await"
+    else
+      "fut"
+  in
   for _i = 1 to niter do
+    let@ () = with_record ~mode ~kind ~psize ~n in
     let res =
       if seq then (
         Printf.printf "compute fib %d sequentially\n%!" n;
@@ -135,6 +165,7 @@ let () =
       ( "-kind",
         Arg.Symbol ([ "pool"; "fifo" ], ( := ) kind),
         " pick pool implementation" );
+      Bench_jsonl.arg_spec;
     ]
     |> Arg.align
   in

@@ -57,6 +57,7 @@
   (multicore-magic
    (>= 2.3.0))
   (dscheck :with-test)
+  (yojson :with-test)
   (ambient-context (and (>= 0.2) :with-test))
   (mdx
    (and
