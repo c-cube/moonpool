@@ -103,10 +103,9 @@ let schedule_in_main_queue (self : state) task : unit =
 
 let schedule_local_ (st : state) (w : RI.worker) (task : RI.task) : unit =
   match w.view with
-  (* we're on this same pool, schedule in the worker's state. Otherwise
-     we might also be on pool A but asking to schedule on pool B,
-     so we have to check that identifiers match. *)
-  | Ws_worker ws when st == ws.st -> schedule_on_current_worker ws task
+  (* [w] is one of our workers: [schedule_local] is only called with [w.runner]
+     being this pool *)
+  | Ws_worker ws -> schedule_on_current_worker ws task
   | _ -> schedule_in_main_queue st task
 
 exception Got_task of RI.task

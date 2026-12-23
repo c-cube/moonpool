@@ -33,9 +33,11 @@ let my_runner n : Runner.t =
       ()
   in
   let loop () =
-    let w = RI.make_worker r in
-    RI.set_view w My_worker;
-    RI.set_on_exn w (fun e _ -> Atomic.set last_exn (Some e));
+    let w =
+      RI.make_worker ~view:My_worker
+        ~on_exn:(fun e _ -> Atomic.set last_exn (Some e))
+        r
+    in
     try
       while true do
         RI.run_task w (Blocking_queue.pop q)

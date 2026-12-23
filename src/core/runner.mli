@@ -99,9 +99,9 @@ module For_runner_implementors : sig
 
   type worker = private {
     runner: t;
-    mutable on_exn: exn -> Printexc.raw_backtrace -> unit;
+    on_exn: exn -> Printexc.raw_backtrace -> unit;
         (** Called on exceptions escaping a task. Must not raise. *)
-    mutable view: worker_view;
+    view: worker_view;
     mutable cur_fiber: fiber;  (** Managed by {!run_task}. *)
   }
   (** State of a worker thread. Each worker must only be used by one thread at a
@@ -112,9 +112,6 @@ module For_runner_implementors : sig
     ?on_exn:(exn -> Printexc.raw_backtrace -> unit) ->
     t ->
     worker
-
-  val set_view : worker -> worker_view -> unit
-  val set_on_exn : worker -> (exn -> Printexc.raw_backtrace -> unit) -> unit
 
   val run_task : worker -> task -> unit
   (** [run_task w task] runs [task] on the current thread, handling effects

@@ -32,9 +32,11 @@ type runner = {
 
 and worker = {
   runner: runner;
-  mutable on_exn: exn -> Printexc.raw_backtrace -> unit;
-  mutable view: worker_view;
+  on_exn: exn -> Printexc.raw_backtrace -> unit;
+  view: worker_view;
   mutable cur_fiber: fiber;
+      (** The current fiber, or {!_dummy_fiber} if nothing is running on the
+          worker *)
 }
 
 let _dummy_computation : Picos.Computation.packed =
@@ -62,15 +64,17 @@ let dummy_worker : worker =
     cur_fiber = _dummy_fiber;
   }
 
+(* the thread's worker, kept between tasks: use [cur_fiber] to tell whether a
+   task is running *)
 let k_cur_worker : worker TLS.t = TLS.create ()
 
 let[@inline] get_current_worker () : worker =
   try TLS.get_exn k_cur_worker with TLS.Not_set -> dummy_worker
 
 let[@inline] get_current_runner () : runner option =
-  let r = (get_current_worker ()).runner in
-  if r != dummy_runner then
-    Some r
+  let w = get_current_worker () in
+  if w.cur_fiber != _dummy_fiber then
+    Some w.runner
   else
     None
 

@@ -36,7 +36,9 @@ let with_migrate_to (r : t) (f : unit -> 'a) : 'a =
 
 let[@inline] schedule_from_current_thread (self : t) task : unit =
   let w = get_current_worker () in
-  if w.runner == self then
+  (* [w] can be stale (e.g. its loop has exited): only schedule locally from
+     inside a task, as [schedule_local] requires *)
+  if w.runner == self && w.cur_fiber != _dummy_fiber then
     self.schedule_local w task
   else
     self.schedule task
@@ -157,8 +159,8 @@ module For_runner_implementors = struct
 
   type nonrec worker = worker = {
     runner: t;
-    mutable on_exn: exn -> Printexc.raw_backtrace -> unit;
-    mutable view: worker_view;
+    on_exn: exn -> Printexc.raw_backtrace -> unit;
+    view: worker_view;
     mutable cur_fiber: fiber;
   }
 
@@ -166,11 +168,9 @@ module For_runner_implementors = struct
       worker =
     { runner; on_exn; view; cur_fiber = _dummy_fiber }
 
-  let set_view (w : worker) v = w.view <- v
-  let set_on_exn (w : worker) f = w.on_exn <- f
-
   let run_task (w : worker) (task : task) : unit =
-    if get_current_worker () != dummy_worker then
+    let cur = get_current_worker () in
+    if cur.cur_fiber != _dummy_fiber then
       invalid_arg
         "Moonpool: cannot start an event loop (e.g. Moonpool.main or \
          Moonpool_lwt.lwt_main) from inside a task; start it in another thread \
@@ -178,7 +178,7 @@ module For_runner_implementors = struct
     (match task with
     | T_start { fiber; _ } | T_await { fiber; _ } | T_yield { fiber; _ } ->
       w.cur_fiber <- fiber);
-    TLS.set k_cur_worker w;
+    if cur != w then TLS.set k_cur_worker w;
     (try
        match task with
        | T_start { f; _ } -> Effect.Deep.match_with f () handler
@@ -191,8 +191,7 @@ module For_runner_implementors = struct
           Printf.eprintf "moonpool: fatal error: user on_exn raised %s\n%!"
             (Printexc.to_string exn');
           exit 1));
-    w.cur_fiber <- _dummy_fiber;
-    TLS.set k_cur_worker dummy_worker
+    w.cur_fiber <- _dummy_fiber
 
   let create ~size ~num_tasks ~shutdown ~schedule
       ?(schedule_local = fun _ t -> schedule t) () : t =
