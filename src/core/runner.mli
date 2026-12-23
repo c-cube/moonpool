@@ -121,7 +121,8 @@ module For_runner_implementors : sig
       ([await], [yield], spawning…) by scheduling continuations on [w.runner].
       @raise Invalid_argument
         if called from inside a task (i.e. from inside another [run_task] on the
-        same thread), e.g. when running {!Moonpool.main} inside a task. *)
+        same thread), e.g. when running {!Moonpool.main} inside a task. Start
+        such event loops in another thread or domain instead. *)
 
   val create :
     size:(unit -> int) ->

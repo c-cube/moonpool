@@ -172,8 +172,9 @@ module For_runner_implementors = struct
   let run_task (w : worker) (task : task) : unit =
     if get_current_worker () != dummy_worker then
       invalid_arg
-        "Moonpool: nested run_task (an event loop was started from inside a \
-         task, e.g. Moonpool.main inside a task)";
+        "Moonpool: cannot start an event loop (e.g. Moonpool.main or \
+         Moonpool_lwt.lwt_main) from inside a task; start it in another thread \
+         or domain instead.";
     (match task with
     | T_start { fiber; _ } | T_await { fiber; _ } | T_yield { fiber; _ } ->
       w.cur_fiber <- fiber);
