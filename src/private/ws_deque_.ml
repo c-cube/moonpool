@@ -50,20 +50,25 @@ type 'a t = {
 }
 
 let create ~dummy () : _ t =
-  let top = A.make 0 in
+  (* pad to avoid cache line sharing between owner and work-stealers, with a
+     larger block to be allocated far from [Atomic.t] cells in the major heap. *)
+  let top = Multicore_magic.copy_as_padded (A.make 0) in
   let arr = CA.create ~dummy () in
-  (* allocate far from [top] to avoid false sharing *)
-  let bottom = A.make 0 in
+  let bottom = Multicore_magic.copy_as_padded (A.make 0) in
   { top; top_cached = 0; bottom; arr }
 
 let[@inline] size (self : _ t) : int = max 0 (A.get self.bottom - A.get self.top)
 
 (** clear slots stolen since the last refresh, and update [self.top_cached]. *)
 let[@inline] refresh_top_ (self : _ t) (t : int) : unit =
-  for i = self.top_cached to t - 1 do
-    CA.clear self.arr i
-  done;
-  self.top_cached <- t
+  (* [top] only moves on a steal. Do not write to the record otherwise,
+     to avoid invalidating the cache line for stealers-to-be. *)
+  if t <> self.top_cached then (
+    for i = self.top_cached to t - 1 do
+      CA.clear self.arr i
+    done;
+    self.top_cached <- t
+  )
 
 exception Full
 

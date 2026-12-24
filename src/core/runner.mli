@@ -50,6 +50,20 @@ val run_wait_block : ?fiber:fiber -> t -> (unit -> 'a) -> 'a
     required discipline to avoid deadlocks).
     @raise Shutdown if the runner was already shut down *)
 
+val migrate_to : t -> unit
+(** [migrate_to r] suspends the current task and resumes it on [r]. Must be
+    called from inside a task.
+    @raise Shutdown if [r] was shut down; the task then stays where it was.
+    @since NEXT_RELEASE *)
+
+val with_migrate_to : t -> (unit -> 'a) -> 'a
+(** [with_migrate_to r f] migrates the current task to [r] (see {!migrate_to}),
+    runs [f ()] there, then migrates the task back to the runner it was on,
+    before returning the result of [f ()] or re-raising its exception. If the
+    task is already on [r] this is just [f ()]. Must be called from inside a
+    task.
+    @since NEXT_RELEASE *)
+
 val dummy : t
 (** Runner that fails when scheduling tasks on it. Calling {!run_async} on it
     will raise Failure.
@@ -58,31 +72,74 @@ val dummy : t
 (** {2 Implementing runners} *)
 
 (** This module is specifically intended for users who implement their own
-    runners. Regular users of Moonpool should not need to look at it. *)
+    runners. Regular users of Moonpool should not need to look at it.
+
+    A runner is responsible for maintaining a set of tasks to be run, and
+    processing them using {!run_task} on one or more {!worker}. A very simple
+    version, similar to {!Fifo_pool}, would look like:
+    {[
+      let w = make_worker runner in
+      try
+        while true do
+          run_task w (Bb_queue.pop q)
+        done
+      with Bb_queue.Closed -> ()
+    ]} *)
 module For_runner_implementors : sig
+  type task
+  (** A task scheduled on the runner. Run it with {!run_task}. *)
+
+  val dummy_task : task
+  (** Placeholder, never to be run. *)
+
+  type worker_view = ..
+  (** Runner-specific data attached to a worker. *)
+
+  type worker_view += No_view
+
+  type worker = private {
+    runner: t;
+    on_exn: exn -> Printexc.raw_backtrace -> unit;
+        (** Called on exceptions escaping a task. Must not raise. *)
+    view: worker_view;
+    mutable cur_fiber: fiber;  (** Managed by {!run_task}. *)
+  }
+  (** State of a worker thread. Each worker must only be used by one thread at a
+      time. *)
+
+  val make_worker :
+    ?view:worker_view ->
+    ?on_exn:(exn -> Printexc.raw_backtrace -> unit) ->
+    t ->
+    worker
+
+  val run_task : worker -> task -> unit
+  (** [run_task w task] runs [task] on the current thread, handling effects
+      ([await], [yield], spawning…) by scheduling continuations on [w.runner].
+      @raise Invalid_argument
+        if called from inside a task (i.e. from inside another [run_task] on the
+        same thread), e.g. when running {!Moonpool.main} inside a task. Start
+        such event loops in another thread or domain instead. *)
+
   val create :
     size:(unit -> int) ->
     num_tasks:(unit -> int) ->
     shutdown:(wait:bool -> unit -> unit) ->
-    run_async:(fiber:fiber -> task -> unit) ->
+    schedule:(task -> unit) ->
+    ?schedule_local:(worker -> task -> unit) ->
     unit ->
     t
-  (** Create a new runner.
-
-      {b NOTE}: the runner should support DLA and {!Suspend_} on OCaml 5.x, so
-      that {!Fork_join} and other 5.x features work properly. *)
-
-  val k_cur_runner : t Thread_local_storage.t
-  (** Key that should be used by each runner to store itself in TLS on every
-      thread it controls, so that tasks running on these threads can access the
-      runner. This is necessary for {!get_current_runner} to work. *)
+  (** Create a new runner. [schedule] must be thread-safe, must not run the task
+      immediately, and must raise {!Shutdown} if it refuses the task. It can be
+      called from any thread, including from trigger callbacks.
+      [schedule_local w task] (default: [schedule task]) is only called on the
+      thread of [w], one of this runner's workers, inside [run_task w]. *)
 end
 
 val get_current_runner : unit -> t option
-(** Access the current runner. This returns [Some r] if the call happens on a
-    thread that belongs in a runner.
+(** Access the current runner. This returns [Some r] if called from inside a
+    task running on [r], and [None] otherwise.
     @since 0.5 *)
 
 val get_current_fiber : unit -> fiber option
-(** [get_current_storage runner] gets the local storage for the currently
-    running task. *)
+(** The fiber of the current task, or [None] if called from outside a task. *)

@@ -41,18 +41,24 @@ let () =
       "-n", Arg.Set_int n, " number of iterations";
       "--no-time", Arg.Clear time, " do not compute time";
       "--chan-size", Arg.Set_int chan_size, " channel size";
+      Bench_jsonl.arg_spec;
     ]
     |> Arg.align
   in
   Arg.parse opts ignore "";
   Printf.printf "computing %d primes\n%!" !n;
 
-  let t_start = Unix.gettimeofday () in
-
   let n_primes = Atomic.make 0 in
-  main ~n:!n ~chan_size:!chan_size ~on_prime:(fun _ -> Atomic.incr n_primes) ();
-
-  let elapsed : float = Unix.gettimeofday () -. t_start in
+  let (), sample =
+    Bench_jsonl.measure
+      (main ~n:!n ~chan_size:!chan_size ~on_prime:(fun _ ->
+           Atomic.incr n_primes))
+  in
+  let elapsed : float = sample.time_s in
+  Bench_jsonl.emit ~bench:"primes"
+    ~params:[ "n", `Int !n; "chan_size", `Int !chan_size ]
+    ~metrics:(Bench_jsonl.metrics sample)
+    ();
   Printf.printf "computed %d primes%s\n%!" (Atomic.get n_primes)
     (if !time then
        spf " in %.4fs" elapsed

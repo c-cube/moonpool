@@ -27,9 +27,22 @@ let num_threads ?num_threads ~use_main_domain () : int =
 
   num_threads
 
-(* extracted from ws_pool/fifo_pool *)
-let spawn_workers_round_robin ~num_threads ~use_main_domain
-    (mk_thread : int -> dom_id:int -> Thread.t) : Thread.t array =
+let worker_thread_ ?name ~on_init_thread ~on_exit_thread ~dom_id idx loop () =
+  Signals_.ignore_signals_ ();
+  let t_id = Thread.id @@ Thread.self () in
+  on_init_thread ~dom_id ~t_id ();
+  Option.iter
+    (fun name ->
+      Tracing_.set_thread_name (Printf.sprintf "%s.worker.%d" name idx))
+    name;
+  let finally () =
+    Moonpool_dpool.decr_on dom_id;
+    on_exit_thread ~dom_id ~t_id ()
+  in
+  Fun.protect ~finally (fun () -> loop idx)
+
+let spawn_workers ?name ~on_init_thread ~on_exit_thread ~num_threads
+    ~use_main_domain (loop : int -> unit) : Thread.t array =
   let num_domains = Moonpool_dpool.max_number_of_domains () in
   (* start threads on domains [base_offset..] *)
   let base_offset =
@@ -49,11 +62,13 @@ let spawn_workers_round_robin ~num_threads ~use_main_domain
 
   for i = 0 to num_threads - 1 do
     let dom_id = base_offset + ((offset + i) mod num_domains) in
-    (* function called in domain with index [dom_id], to
-       create the thread and push it into [receive_threads] *)
     Moonpool_dpool.run_on dom_id (fun () ->
-        let thread = mk_thread i ~dom_id in
-        Bb_queue.push receive_threads (i, thread))
+        let th =
+          Thread.create
+            (worker_thread_ ?name ~on_init_thread ~on_exit_thread ~dom_id i loop)
+            ()
+        in
+        Bb_queue.push receive_threads (i, th))
   done;
 
   (* receive the newly created threads back from domains *)

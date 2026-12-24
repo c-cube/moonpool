@@ -123,19 +123,35 @@ let () =
       ( "-kind",
         Arg.Symbol ([ "pool"; "fifo" ], ( := ) kind),
         " pick pool implementation" );
+      Bench_jsonl.arg_spec;
     ]
     |> Arg.align
   in
   Arg.parse opts ignore "";
 
-  let t_start = Unix.gettimeofday () in
-  let res =
+  let res, sample =
+    Bench_jsonl.measure @@ fun () ->
     match !mode with
     | Sequential -> run_sequential !n
     | Par1 -> run_par1 ~kind:!kind !n
     | Fork_join -> run_fork_join ~kind:!kind !n
   in
-  let elapsed : float = Unix.gettimeofday () -. t_start in
+  let elapsed : float = sample.time_s in
+  Bench_jsonl.emit ~bench:"pi"
+    ~params:
+      [
+        ( "mode",
+          `String
+            (match !mode with
+            | Sequential -> "seq"
+            | Par1 -> "par1"
+            | Fork_join -> "forkjoin") );
+        "kind", `String !kind;
+        "j", `Int !j;
+        "n", `Int !n;
+      ]
+    ~metrics:(Bench_jsonl.metrics sample)
+    ();
 
   Printf.printf "pi=%.6f (pi=%.6f, diff=%.3f)%s\n%!" res Float.pi
     (abs_float (Float.pi -. res))

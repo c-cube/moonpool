@@ -15,7 +15,9 @@
   t_ws_wait
   t_ws_wakeup
   t_fut_cb_exn
-  t_no_main_domain)
+  t_no_main_domain
+  t_custom_runner
+  t_nested_run_task)
  (package moonpool)
  (libraries
   moonpool

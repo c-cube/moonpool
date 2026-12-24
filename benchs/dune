@@ -1,3 +1,10 @@
 (executables
- (names fib_rec pi primes)
- (libraries moonpool moonpool.forkjoin unix trace trace-tef domainslib))
+ (names fib_rec pi primes micro)
+ (libraries
+  moonpool
+  moonpool.forkjoin
+  unix
+  trace
+  trace-tef
+  domainslib
+  yojson))

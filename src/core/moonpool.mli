@@ -217,11 +217,6 @@ module Private : sig
   module Ws_deque_ = Ws_deque_
   (** A deque for work stealing, fixed size. *)
 
-  module Worker_loop_ = Worker_loop_
-  (** Worker loop. This is useful to implement custom runners, it should run on
-      each thread of the runner.
-      @since 0.7 *)
-
   module Domain_ = Domain_
   (** Utils for domains *)
 

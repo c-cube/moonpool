@@ -1,30 +1,37 @@
+module RI = Runner.For_runner_implementors
+
 let main' ?(block_signals = false) () (f : Runner.t -> 'a) : 'a =
+  if block_signals then Signals_.ignore_signals_ ();
+  let q : RI.task Bb_queue.t = Bb_queue.create () in
+  let schedule t =
+    try Bb_queue.push q t with Bb_queue.Closed -> raise Runner.Shutdown
+  in
+  let runner =
+    RI.create ~schedule
+      ~shutdown:(fun ~wait:_ () -> Bb_queue.close q)
+      ~size:(fun () -> 1)
+      ~num_tasks:(fun () -> Bb_queue.size q)
+      ()
+  in
   let first_exn : Exn_bt.t option Atomic.t = Atomic.make None in
-  let runner = ref Runner.dummy in
   let on_exn e bt =
     if Atomic.compare_and_set first_exn None (Some (Exn_bt.make e bt)) then
-      Runner.shutdown_without_waiting !runner
+      Bb_queue.close q
     else
       Util_pool_.on_exn e bt
   in
-  let worker_st =
-    Fifo_pool.Private_.create_single_threaded_state ~thread:(Thread.self ())
-      ~on_exn ()
-  in
-  runner := Fifo_pool.Private_.runner_of_state worker_st;
-  let fut = Fut.spawn ~on:!runner (fun () -> f !runner) in
-  Fut.on_result fut (fun _ -> Runner.shutdown_without_waiting !runner);
-
-  (* run the main thread *)
-  Worker_loop_.worker_loop worker_st
-    ~block_signals (* do not disturb existing thread *)
-    ~ops:Fifo_pool.Private_.on_thread_worker_ops;
-
+  let w = RI.make_worker ~on_exn runner in
+  let fut = Fut.spawn ~on:runner (fun () -> f runner) in
+  Fut.on_result fut (fun _ -> Bb_queue.close q);
+  (try
+     while true do
+       RI.run_task w (Bb_queue.pop q)
+     done
+   with Bb_queue.Closed -> ());
   Option.iter Exn_bt.raise (Atomic.get first_exn);
   match Fut.peek fut with
   | Some (Ok x) -> x
   | Some (Error ebt) -> Exn_bt.raise ebt
   | None -> assert false
 
-let main f =
-  main' () f ~block_signals:false (* do not disturb existing thread *)
+let main f = main' () f ~block_signals:false
